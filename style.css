@@ -1,12 +1,12 @@
 /* style.css - Multi-Agent Report Writer */
 :root {
-  --blue: #2456d6;        /* main colour */
+  --blue: #2456d6;        /* main colour */s
   --blue-dark: #1b44b0;
   --blue-soft: #e8eefc;
   --text: #1f2937;
   --muted: #4b5563;       /* 7:1 contrast on white */
   --bg: #f3f5f9;
-  --card: #fb9898;
+  --card: hsl(252, 100%, 99%);
   --line: #d9dee7;
   --ok: #14703f;
   --err: #b42318;
