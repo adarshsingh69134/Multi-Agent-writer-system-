@@ -45,7 +45,7 @@ body {
   background: var(--card); border: 1px solid var(--line);
   font-size: .85rem; font-weight: 600; white-space: nowrap;
 }
-.server-status .dot { width: 10px; height: 10px; border-radius: 50%; background: #011231; }
+.server-status .dot { width: 10px; height: 10px; border-radius: 50%; background: #ffffff; }
 .server-status[data-state="online"]  { color: var(--ok); }
 .server-status[data-state="online"] .dot  { background: var(--ok); }
 .server-status[data-state="offline"] { color: var(--err); }
