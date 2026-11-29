@@ -1,149 +1,57 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Multi-Agent Report Writer</title>
-    <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            max-width: 800px;
-            margin: 0 auto;
-            padding: 20px;
-            background: #f8f9fa;
-            color: #333;
-        }
-        .container {
-            background: white;
-            padding: 25px;
-            border-radius: 8px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-        }
-        h1 { color: #2c3e50; margin-top: 0; }
-        .input-group { margin-bottom: 16px; }
-        label { display: block; margin-bottom: 6px; font-weight: 500; }
-        input, select {
-            width: 100%;
-            padding: 10px;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            font-size: 16px;
-            box-sizing: border-box;
-        }
-        .actions { display: flex; gap: 10px; margin-top: 10px; }
-        button {
-            padding: 10px 20px;
-            background: #3498db;
-            color: white;
-            border: none;
-            border-radius: 4px;
-            font-size: 16px;
-            cursor: pointer;
-        }
-        button:hover { background: #2980b9; }
-        button:disabled { background: #bdc3c7; cursor: not-allowed; }
-        #copyBtn { background: #2ecc71; display: none; }
-        #copyBtn:hover { background: #27ae60; }
-        #status {
-            margin: 15px 0;
-            padding: 10px;
-            background: #ecf0f1;
-            border-radius: 4px;
-            display: none;
-        }
-        #progress-bar {
-            width: 100%;
-            height: 8px;
-            background: #eee;
-            border-radius: 4px;
-            overflow: hidden;
-            margin: 10px 0;
-        }
-        #progress-fill {
-            height: 100%;
-            width: 0%;
-            background: #3498db;
-            transition: width 0.2s;
-        }
-        .logs {
-            height: 200px;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            padding: 10px;
-            overflow-y: auto;
-            font-family: monospace;
-            font-size: 12px;
-            margin-top: 10px;
-            background: #fafafa;
-        }
-        .log-entry { margin: 2px 0; padding: 2px 4px; border-radius: 3px; }
-        .log-researcher_node { color: #2ecc71; }
-        .log-writer_node { color: #d68910; }
-        .log-reviewer_node { color: #9b59b6; }
-        .log-final_node, .log-done { color: #27ae60; font-weight: bold; }
-        .log-error { color: #c0392b; background: #fdedec; }
-        #review-box {
-            margin-top: 15px;
-            padding: 12px;
-            background: #f4f6f7;
-            border-left: 4px solid #9b59b6;
-            border-radius: 4px;
-            white-space: pre-wrap;
-            display: none;
-        }
-        #result {
-            margin-top: 20px;
-            padding: 20px;
-            background: #ffffff;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            line-height: 1.6;
-            display: none;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-Agent report   Writer</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/tracker.css">
 </head>
 <body>
-    <div class="container">
-        <h1>Multi-Agent Report Writer</h1>
+<div class="container">
+  <h1>Multi-Agent Report Writer</h1>
 
-        <div class="input-group">
-            <label for="topic">Report Topic</label>
-            <input type="text" id="topic" placeholder="e.g., Advancements in Quantum Computing">
-        </div>
-
-        <div class="input-group">
-            <label for="tone">Tone</label>
-            <select id="tone">
-                <option value="professional">Professional</option>
-                <option value="casual">Casual</option>
-                <option value="academic">Academic</option>
-            </select>
-        </div>
-
-        <div class="input-group">
-            <label for="length">Report Length</label>
-            <select id="length">
-                <option value="short">Short (~300 words)</option>
-                <option value="detailed" selected>Detailed (~450 words)</option>
-                <option value="comprehensive">Comprehensive (~700 words)</option>
-            </select>
-        </div>
-
-        <div class="actions">
-            <button id="generateBtn" onclick="startReport()">Generate Report</button>
-            <button id="copyBtn" onclick="copyReport()">Copy Markdown</button>
-        </div>
-
-        <div id="status">Working...</div>
-        <div id="progress-bar"><div id="progress-fill"></div></div>
-
-        <h3>Live Agent Activity</h3>
-        <div class="logs" id="logs"></div>
-
-        <div id="review-box"></div>
-        <div id="result"></div>
+  <form id="topicForm">
+    <div class="input-group">
+      <label for="topic">Report Topic</label>
+      <input type="text" id="topic" placeholder="e.g., Advancements in Quantum Computing">
     </div>
+    <div class="input-group">
+      <label for="tone">Tone</label>
+      <select id="tone">
+        <option value="professional">Professional</option>
+        <option value="casual">Casual</option>
+        <option value="academic">Academic</option>
+      </select>
+    </div>
+    <div class="input-group">
+      <label for="reportLength">Report Length</label>
+      <select id="reportLength">
+        <option value="short">Short (~300 words)</option>
+        <option value="detailed" selected>Detailed (~450 words)</option>
+        <option value="comprehensive">Comprehensive (~700 words)</option>
+      </select>
+    </div>
+    <div class="actions">
+      <button type="submit" id="startBtn">Generate Report</button>
+      <button type="button" id="stopBtn" hidden>Stop</button>
+      <button type="button" id="copyBtn" hidden>Copy Markdown</button>
+      <button type="button" id="downloadBtn" hidden>Download .md</button>
+    </div>
+  </form>
 
-    <script src="/script.js"></script>
+  <div class="meta"><span id="statusText"></span><span id="timer"></span><span id="round"></span><span id="wordCount"></span></div>
+  <div id="errorBox" hidden></div>
+
+  <h3>Live Agent Activity</h3>
+  <div id="tracker"></div>
+
+
+  <div id="review"></div>
+  <div id="report"></div>
+</div>
+
+<script src="/tracker.js"></script>
+<script src="/script.js"></script>
 </body>
 </html>

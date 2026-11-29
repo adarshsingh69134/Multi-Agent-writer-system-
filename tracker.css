@@ -1,0 +1,39 @@
+/* Agent step tracker */
+.tracker { background:#fff; border:1px solid #dfe3e8; border-radius:12px; padding:16px; margin:16px 0; }
+.tracker-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:.9rem; color:#6b7280; }
+.tracker-bar { height:8px; background:#e8ebf0; border-radius:999px; overflow:hidden; margin-bottom:14px; }
+.tracker-bar-fill { height:100%; width:0; background:#2f5bea; border-radius:999px; transition:width .4s ease; }
+.tracker-bar-fill.failed { background:#c0362c; }
+.tracker-bar-fill.finished { background:#1a7f4b; }
+
+.tracker-list { list-style:none; margin:0; padding:0; }
+.tracker-row { display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-bottom:1px solid #eef0f3; }
+.tracker-row:last-child { border-bottom:0; }
+.tracker-icon { box-sizing:border-box; width:24px; height:24px; flex:none; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:.8rem; font-weight:700; margin-top:2px; }
+.tracker-title { font-weight:600; }
+.tracker-msg { color:#6b7280; font-size:.85rem; }
+.tracker-count { margin-left:auto; color:#6b7280; font-size:.8rem; flex:none; }
+
+/* waiting */
+.tracker-row.waiting .tracker-icon { background:#eef0f3; color:#9aa3b2; border:2px solid #dfe3e8; }
+.tracker-row.waiting .tracker-title { color:#9aa3b2; }
+/* running */
+.tracker-row.running .tracker-icon { border:3px solid #cfd9fb; border-top-color:#2f5bea; background:transparent; animation:tracker-spin .8s linear infinite; }
+/* done */
+.tracker-row.done .tracker-icon { background:#1a7f4b; color:#fff; }
+/* failed */
+.tracker-row.failed .tracker-icon { background:#c0362c; color:#fff; }
+.tracker-row.failed .tracker-title { color:#c0362c; }
+@keyframes tracker-spin { to { transform:rotate(360deg); } }
+
+.tracker-details { margin-top:12px; font-size:.85rem; }
+.tracker-details summary { cursor:pointer; color:#6b7280; }
+.tracker-details pre { max-height:220px; overflow:auto; background:#f6f7f9; padding:10px; border-radius:8px; white-space:pre-wrap; word-break:break-word; font-size:.78rem; }
+
+@media (prefers-color-scheme: dark) {
+  .tracker { background:#181c24; border-color:#2a303b; }
+  .tracker-bar { background:#2a303b; }
+  .tracker-row { border-color:#2a303b; }
+  .tracker-row.waiting .tracker-icon { background:#222834; border-color:#2a303b; }
+  .tracker-details pre { background:#11151c; }
+}
