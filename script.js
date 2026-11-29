@@ -479,6 +479,25 @@
     a.remove();
     URL.revokeObjectURL(url);
   }
+    // ---------- server status (calls /health) ----------
+  function setServerStatus(state, text) {
+    const box = $('serverStatus'), label = $('serverStatusText');
+    if (box) box.dataset.state = state;
+    if (label) label.textContent = text;
+  }
+
+  async function checkServer() {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4000);
+      const res = await fetch(API_BASE + '/health', { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      setServerStatus('online', 'Server online');
+    } catch (_) {
+      setServerStatus('offline', 'Server offline');
+    }
+  }
 
   // ---------- init ----------
   async function loadAgents() {
@@ -494,6 +513,8 @@
   }
 
   function init() {
+        checkServer();
+    setInterval(checkServer, 15000);   // re-check every 15 s
     T('init', 'tracker');
     loadAgents();
     show(els.stop, false);

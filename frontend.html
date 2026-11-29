@@ -8,55 +8,75 @@
 <link rel="stylesheet" href="/tracker.css">
 </head>
 <body>
-<div class="container">
-  <h1>Multi-Agent Report Writer</h1>
+<body>
+<header class="site-header">
+  <div>
+    <h1>Multi-Agent Report Writer</h1>
+    <p class="tagline">Four AI agents research, write, review and polish your report.</p>
+  </div>
+  <div id="serverStatus" class="server-status" data-state="checking" role="status" aria-live="polite">
+    <span class="dot" aria-hidden="true"></span>
+    <span id="serverStatusText">Checking server…</span>
+  </div>
+</header>
 
-  <form id="topicForm">
-    <div class="input-group">
-      <label for="topic">Report Topic</label>
-      <input type="text" id="topic" placeholder="e.g., Advancements in Quantum Computing">
+<main class="container">
+  <section class="card" aria-labelledby="formTitle">
+    <h2 id="formTitle">New report</h2>
+    <form id="topicForm">
+      <div class="input-group">
+        <label for="topic">Report topic</label>
+        <input type="text" id="topic" placeholder="e.g., Advancements in quantum computing" autocomplete="off" required minlength="3" maxlength="300">
+      </div>
+      <div class="row">
+        <div class="input-group">
+          <label for="tone">Tone</label>
+          <select id="tone">
+            <option value="professional">Professional</option>
+            <option value="casual">Casual</option>
+            <option value="academic">Academic</option>
+          </select>
+        </div>
+        <div class="input-group">
+          <label for="reportLength">Report length</label>
+          <select id="reportLength">
+            <option value="short">Short (~300 words)</option>
+            <option value="detailed" selected>Detailed (~450 words)</option>
+            <option value="comprehensive">Comprehensive (~700 words)</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="submit" id="startBtn">Generate report</button>
+        <button type="button" id="stopBtn" class="danger" hidden>Stop</button>
+      </div>
+    </form>
+    <div class="meta" aria-live="polite"><span id="statusText"></span><span id="timer"></span><span id="round"></span><span id="wordCount"></span></div>
+    <div id="errorBox" role="alert" hidden></div>
+  </section>
+
+  <section class="card" aria-labelledby="activityTitle">
+    <h2 id="activityTitle">Live agent activity</h2>
+    <div id="tracker"></div>
+  </section>
+
+  <section class="card" aria-labelledby="resultTitle">
+    <div class="result-head">
+      <h2 id="resultTitle">Report</h2>
+      <div class="actions">
+        <button type="button" id="copyBtn" class="secondary" hidden>Copy Markdown</button>
+        <button type="button" id="downloadBtn" class="secondary" hidden>Download .md</button>
+      </div>
     </div>
-    <div class="input-group">
-      <label for="tone">Tone</label>
-      <select id="tone">
-        <option value="professional">Professional</option>
-        <option value="casual">Casual</option>
-        <option value="academic">Academic</option>
-      </select>
-    </div>
-    <div class="input-group">
-      <label for="reportLength">Report Length</label>
-      <select id="reportLength">
-        <option value="short">Short (~300 words)</option>
-        <option value="detailed" selected>Detailed (~450 words)</option>
-        <option value="comprehensive">Comprehensive (~700 words)</option>
-      </select>
-    </div>
-    <div class="actions">
-      <button type="submit" id="startBtn">Generate Report</button>
-      <button type="button" id="stopBtn" hidden>Stop</button>
-      <button type="button" id="copyBtn" hidden>Copy Markdown</button>
-      <button type="button" id="downloadBtn" hidden>Download .md</button>
-    </div>
-  </form>
+    <div id="badges"></div>
+    <div id="review"></div>
+    <article id="report"></article>
+    <aside id="sources" hidden></aside>
+  </section>
+</main>
 
-  <div class="meta"><span id="statusText"></span><span id="timer"></span><span id="round"></span><span id="wordCount"></span></div>
-  <div id="errorBox" hidden></div>
-
-  <h3>Live Agent Activity</h3>
-  <div id="tracker"></div>
-
-
-  <div id="badges"></div>
-<div id="review"></div>
-<article id="report"></article>
-<aside id="sources" hidden></aside>
-</div>
-
-<script src="/tracker.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="/tracker.js"></script>
 <script src="/script.js"></script>
-
 </body>
-</html>
