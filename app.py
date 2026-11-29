@@ -21,7 +21,7 @@ Endpoints
   GET  /api/reports/stream?topic=... Server-Sent Events, one event per agent step
   POST /api/reports                  runs the whole workflow, returns the final state
   GET  /api/reports/{topic}          loads a saved state
-  GET  /                             serves frontend.html (plus /style.css and /script.js)
+  GET  /                             serves index.html (plus /style.css, /script.js, /tracker.js, /tracker.css)
 
 SSE events
   start     {"topic": ...}
@@ -255,13 +255,29 @@ def serve_js():
     return FileResponse(js_file, media_type="application/javascript")
 
 
+@app.get("/tracker.js", include_in_schema=False)
+def serve_tracker_js():
+    f = BASE_DIR / "tracker.js"
+    if not f.exists():
+        raise HTTPException(status_code=404, detail="tracker.js not found")
+    return FileResponse(f, media_type="application/javascript")
+
+
+@app.get("/tracker.css", include_in_schema=False)
+def serve_tracker_css():
+    f = BASE_DIR / "tracker.css"
+    if not f.exists():
+        raise HTTPException(status_code=404, detail="tracker.css not found")
+    return FileResponse(f, media_type="text/css")
+
+
 @app.get("/", include_in_schema=False)
 def home():
-    for filename in ("frontend.html", "frontend_old.html"):
+    for filename in ("index.html", "frontend.html", "frontend_old.html"):
         page = BASE_DIR / filename
         if page.exists():
             return FileResponse(page)
-    raise HTTPException(status_code=404, detail="frontend.html not found next to app.py")
+    raise HTTPException(status_code=404, detail="index.html not found next to app.py")
 
 
 # ----------------------------------------------------------------------------
