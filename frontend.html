@@ -1,94 +1,99 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Multi-Agent report   Writer</title>
-<link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/tracker.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Multi-Agent Report Writer</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/tracker.css">
 </head>
 <body>
-<body>
-<header class="site-header">
-  <div>
-    <h1>Multi-Agent Report Writer</h1>
-    <p class="tagline">Four AI agents research, write, review and polish your report.</p>
-  </div>
-  <div id="serverStatus" class="server-status" data-state="checking" role="status" aria-live="polite">
-    <span class="dot" aria-hidden="true"></span>
-    <span id="serverStatusText">Checking server…</span>
-  </div>
-</header>
-
-<main class="container">
-  <section class="card" aria-labelledby="formTitle">
-    <h2 id="formTitle">New report</h2>
-    <form id="topicForm">
-  <div class="input-group">
-    <label for="topic">Report topic</label>
-    <input type="text" id="topic" autocomplete="off" required minlength="3" maxlength="300"
-           placeholder="e.g., India economy outlook 2026"
-           aria-describedby="topicHelp">
-    <p class="help" id="topicHelp">Be specific: use a few words with a focus or year. One-word topics give poor results.</p>
-    <div class="chips" aria-label="Example topics">
-      <button type="button" class="chip" data-topic="Top 100 shows on IMDB in 2026">Top 100 shows on IMDB in 2026</button>
-      <button type="button" class="chip" data-topic="Impact of AI on healthcare diagnostics">AI in healthcare diagnostics</button>
-      <button type="button" class="chip" data-topic="Electric vehicle adoption in India">EV adoption in India</button>
+  <header class="site-header">
+    <div>
+      <h1>Multi-Agent Report Writer</h1>
+      <p class="tagline">Four AI agents research, write, review and polish your report.</p>
     </div>
-  </div>
-
-  <div class="row">
-    <div class="input-group">
-      <label for="tone">Tone</label>
-      <select id="tone" aria-describedby="toneHelp">
-        <option value="professional">Professional</option>
-        <option value="casual">Casual</option>
-        <option value="academic">Academic</option>
-      </select>
-      <p class="help" id="toneHelp">Sets the writing style of the report.</p>
+    <div id="serverStatus" class="server-status" data-state="checking" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="serverStatusText">Checking server…</span>
     </div>
-    <div class="input-group">
-      <label for="reportLength">Report length</label>
-      <select id="reportLength" aria-describedby="lengthHelp">
-        <option value="short">Short (~300 words)</option>
-        <option value="detailed" selected>Detailed (~450 words)</option>
-        <option value="comprehensive">Comprehensive (~700 words)</option>
-      </select>
-      <p class="help" id="lengthHelp">Longer reports take more time.</p>
-    </div>
-  </div>
+  </header>
 
-  <div class="actions">
-    <button type="submit" id="startBtn">Generate report</button>
-    <button type="button" id="stopBtn" class="danger" hidden>Stop</button>
-  </div>
-</form>
-    <div class="meta" aria-live="polite"><span id="statusText"></span><span id="timer"></span><span id="round"></span><span id="wordCount"></span></div>
-    <div id="errorBox" role="alert" hidden></div>
-  </section>
+  <main class="container">
+    <section class="card" aria-labelledby="formTitle">
+      <h2 id="formTitle">New report</h2>
+      <form id="topicForm">
+        <div class="input-group">
+          <label for="topic">Report topic</label>
+          <input type="text" id="topic" autocomplete="off" required minlength="3" maxlength="300"
+                 placeholder="e.g., India economy outlook 2026"
+                 aria-describedby="topicHelp">
+          <p class="help" id="topicHelp">Be specific: use a few words with a focus or year. One-word topics give poor results.</p>
+          <div class="chips" aria-label="Example topics">
+            <button type="button" class="chip" data-topic="Top 100 shows on IMDB in 2026">Top 100 shows on IMDB in 2026</button>
+            <button type="button" class="chip" data-topic="Impact of AI on healthcare diagnostics">AI in healthcare diagnostics</button>
+            <button type="button" class="chip" data-topic="Electric vehicle adoption in India">EV adoption in India</button>
+          </div>
+        </div>
 
-  <section class="card" aria-labelledby="activityTitle">
-    <h2 id="activityTitle">Live agent activity</h2>
-    <div id="tracker"></div>
-  </section>
+        <div class="row">
+          <div class="input-group">
+            <label for="tone">Tone</label>
+            <select id="tone" aria-describedby="toneHelp">
+              <option value="professional">Professional</option>
+              <option value="casual">Casual</option>
+              <option value="academic">Academic</option>
+            </select>
+            <p class="help" id="toneHelp">Sets the writing style of the report.</p>
+          </div>
+          <div class="input-group">
+            <label for="reportLength">Report length</label>
+            <select id="reportLength" aria-describedby="lengthHelp">
+              <option value="short">Short (~300 words)</option>
+              <option value="detailed" selected>Detailed (~450 words)</option>
+              <option value="comprehensive">Comprehensive (~700 words)</option>
+            </select>
+            <p class="help" id="lengthHelp">Longer reports take more time.</p>
+          </div>
+        </div>
 
-  <section class="card" aria-labelledby="resultTitle">
-    <div class="result-head">
-      <h2 id="resultTitle">Report</h2>
-      <div class="actions">
-        <button type="button" id="copyBtn" class="secondary" hidden>Copy Markdown</button>
-        <button type="button" id="downloadBtn" class="secondary" hidden>Download .md</button>
+        <div class="actions">
+          <button type="submit" id="startBtn">Generate report</button>
+          <button type="button" id="stopBtn" class="danger" hidden>Stop</button>
+        </div>
+      </form>
+      <div class="meta" aria-live="polite">
+        <span id="statusText"></span>
+        <span id="timer"></span>
+        <span id="round"></span>
+        <span id="wordCount"></span>
       </div>
-    </div>
-    <div id="badges"></div>
-    <div id="review"></div>
-    <article id="report"></article>
-    <aside id="sources" hidden></aside>
-  </section>
-</main>
+      <div id="errorBox" role="alert" hidden></div>
+    </section>
 
-<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<script src="/tracker.js"></script>
-<script src="/script.js"></script>
+    <section class="card" aria-labelledby="activityTitle">
+      <h2 id="activityTitle">Live agent activity</h2>
+      <div id="tracker"></div>
+    </section>
+
+    <section class="card" aria-labelledby="resultTitle">
+      <div class="result-head">
+        <h2 id="resultTitle">Report</h2>
+        <div class="actions">
+          <button type="button" id="copyBtn" class="secondary" hidden>Copy Markdown</button>
+          <button type="button" id="downloadBtn" class="secondary" hidden>Download .md</button>
+        </div>
+      </div>
+      <div id="badges"></div>
+      <div id="review"></div>
+      <article id="report"></article>
+      <aside id="sources" hidden></aside>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <script src="/tracker.js"></script>
+  <script src="/script.js"></script>
 </body>
+</html>

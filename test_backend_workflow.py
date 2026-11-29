@@ -1,41 +1,31 @@
 #!/usr/bin/env python
 
-import os
 from dotenv import load_dotenv
-from backend import run_report_stream, ReportState
+from backend import run_report_stream
 
-# Load environment variables
 load_dotenv()
 
-# Test topic and settings
-topic = "TestTopic"
-user_settings = {"report_length": "detailed", "tone": "professional"}
+topic = "Impact of AI on healthcare diagnostics"
+user_settings = {"report_length": "short", "tone": "professional"}
 
-# Create a minimal state for testing
-state = ReportState(
-    topic=topic,
-    user_settings=user_settings,
-    plan={},
-    research_notes=[],
-    literature_summaries=[],
-    draft="",
-    feedback={},
-    citations={},
-    revision_round=0
-)
-
-# Test the run_report_stream function
 print("Testing run_report_stream...")
 try:
+    completed = False
     for event, data in run_report_stream(topic, user_settings):
         print(f"Event: {event}")
-        print(f"Data: {data}")
-        if event == "done":
+        if event == "progress":
+            print(f"Node: {data.get('node')}")
+        elif event == "error":
+            raise RuntimeError(data.get("message", "Unknown workflow error"))
+        elif event == "done":
+            state = data.get("state", {})
+            assert state.get("final_report"), "Expected non-empty final_report"
             print("Workflow completed successfully!")
+            completed = True
             break
-    else:
-        print("Workflow did not complete as expected.")
-        print("Check for errors in the backend or environment setup.")
+
+    if not completed:
+        print("Workflow did not reach 'done' event.")
 except Exception as e:
     import traceback
     print(f"Error during workflow execution: {e}")

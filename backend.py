@@ -11,12 +11,14 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
+import uuid
 import xml.etree.ElementTree as ET
 from functools import lru_cache
-from typing import Any, Dict, List, TypedDict
+from typing import Any, Dict, List, Optional, TypedDict
 
 import psycopg2
 import psycopg2.extras
@@ -26,10 +28,8 @@ from dotenv import load_dotenv
 from langgraph.graph import END, StateGraph
 from tools.tavily_search import TavilySearchTool
 
-# Load environment variables
 load_dotenv()
 
-# Configure logging
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s - %(levelname)s - %(message)s",
@@ -39,6 +39,45 @@ logger = logging.getLogger(__name__)
 WORD_TARGETS = {"short": 300, "detailed": 450, "comprehensive": 700}
 
 
+# -----------------------------------------------------------------------------
+# Cancellation Registry (thread-safe, kept outside JSON-serialized ReportState)
+# -----------------------------------------------------------------------------
+_RUNS_LOCK = threading.Lock()
+_ACTIVE_RUNS: Dict[str, threading.Event] = {}
+
+
+def register_run(run_id: str) -> threading.Event:
+    ev = threading.Event()
+    with _RUNS_LOCK:
+        _ACTIVE_RUNS[run_id] = ev
+    return ev
+
+
+def cancel_run(run_id: str) -> bool:
+    with _RUNS_LOCK:
+        ev = _ACTIVE_RUNS.get(run_id)
+    if ev:
+        ev.set()
+        return True
+    return False
+
+
+def unregister_run(run_id: str) -> None:
+    with _RUNS_LOCK:
+        _ACTIVE_RUNS.pop(run_id, None)
+
+
+def is_cancelled(run_id: str = "") -> bool:
+    if not run_id:
+        return False
+    with _RUNS_LOCK:
+        ev = _ACTIVE_RUNS.get(run_id)
+    return bool(ev and ev.is_set())
+
+
+# -----------------------------------------------------------------------------
+# Helpers
+# -----------------------------------------------------------------------------
 def short(value: Any, n: int = 1500) -> str:
     """Cut long text so each request stays small."""
     return str(value)[:n]
@@ -50,10 +89,16 @@ def fixes_only(review: str, n: int = 600) -> str:
     return short(parts[-1].strip() if len(parts) > 1 else review, n)
 
 
-def pause() -> None:
-    """Small delay between LLM calls to stay inside free-tier rate limits."""
+def pause(run_id: str = "") -> None:
+    """Small delay between LLM calls; wakes immediately if the run is cancelled."""
     delay = float(os.environ.get("AGENT_STEP_DELAY", 5))
-    if delay > 0:
+    if delay <= 0:
+        return
+    with _RUNS_LOCK:
+        ev = _ACTIVE_RUNS.get(run_id)
+    if ev:
+        ev.wait(timeout=delay)
+    else:
         time.sleep(delay)
 
 
@@ -107,25 +152,34 @@ def format_papers(papers: List[Dict[str, Any]], limit: int = 2, abs_chars: int =
 
 
 def build_references(state: Dict[str, Any], draft: str) -> str:
-    """References are built in Python, so the LLM never has to write them."""
+    """Build References and Web Sources in Python so the LLM never has to write them."""
+    papers_slice = state.get("papers", [])[:2]
     cited = {int(n) for n in re.findall(r"\[(\d+)\]", draft)}
     lines = [
         f"[{i}] {', '.join(p['authors'][:3])} ({p['year']}). {p['title']}. {p['url']}"
-        for i, p in enumerate(state.get("papers", [])[:2], 1)
+        for i, p in enumerate(papers_slice, 1)
         if i in cited
     ]
+
+    paper_urls = {p.get("url", "").rstrip(".,;:>\"'") for p in papers_slice}
     raw_urls = re.findall(r"https?://[^\s】\)\]]+", state.get("research_notes", ""))
-    urls = sorted({u.rstrip(".,;:>\"'") for u in raw_urls})
+    urls = sorted({u.rstrip(".,;:>\"'") for u in raw_urls} - paper_urls)
 
     out = ""
     if lines:
         out += "\n\n## References\n" + "\n".join(lines)
     if urls:
-        out += "\n\n**Web sources**\n" + "\n".join(f"- {u}" for u in urls)
+        start_idx = len(papers_slice) + 1
+        web_lines = []
+        for idx, url in enumerate(urls, start_idx):
+            domain = urllib.parse.urlparse(url).netloc or "Web source"
+            web_lines.append(f"[{idx}] {domain} {url}")
+        out += "\n\n### Web Sources\n" + "\n".join(web_lines)
     return out
 
 
 class ReportState(TypedDict):
+    run_id: str
     topic: str
     user_settings: dict
     research_notes: str
@@ -136,14 +190,16 @@ class ReportState(TypedDict):
     revision_round: int
     node: str
     error: str
+    cancelled: bool
 
 
 # -----------------------------------------------------------------------------
-# PostgreSQL Checkpointer with Reconnect & Retry Logic
+# PostgreSQL Checkpointer (Thread-Safe with Reconnect & Retry Logic)
 # -----------------------------------------------------------------------------
 class PostgreSQLCheckpointer:
     def __init__(self):
         self.conn = None
+        self._lock = threading.Lock()
         self._initialize_table()
 
     def _connect(self):
@@ -166,100 +222,101 @@ class PostgreSQLCheckpointer:
             self.conn = None
 
     def _initialize_table(self):
-        """Initialize the PostgreSQL table with retry logic."""
         max_retries = 3
         retry_delay = 2
-        for attempt in range(max_retries):
-            try:
-                self._connect()
-                with self.conn.cursor() as cursor:
-                    cursor.execute(
-                        """
-                        CREATE TABLE IF NOT EXISTS workflow_states (
-                            topic TEXT PRIMARY KEY,
-                            state JSONB NOT NULL,
-                            timestamp TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+        with self._lock:
+            for attempt in range(max_retries):
+                try:
+                    self._connect()
+                    with self.conn.cursor() as cursor:
+                        cursor.execute(
+                            """
+                            CREATE TABLE IF NOT EXISTS workflow_states (
+                                topic TEXT PRIMARY KEY,
+                                state JSONB NOT NULL,
+                                timestamp TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                            )
+                            """
                         )
-                        """
-                    )
-                self.conn.commit()
-                logger.info("PostgreSQL table initialized successfully.")
-                return
-            except Exception as e:
-                logger.error(f"Attempt {attempt + 1} failed to connect to PostgreSQL: {e}")
-                self._reset_conn()
-                if attempt < max_retries - 1:
-                    time.sleep(retry_delay)
-                else:
-                    logger.error("Failed to initialize PostgreSQL after retries.")
-                    raise
+                    self.conn.commit()
+                    logger.info("PostgreSQL table initialized successfully.")
+                    return
+                except Exception as e:
+                    logger.error(f"Attempt {attempt + 1} failed to connect to PostgreSQL: {e}")
+                    self._reset_conn()
+                    if attempt < max_retries - 1:
+                        time.sleep(retry_delay)
+                    else:
+                        logger.error("Failed to initialize PostgreSQL after retries.")
+                        raise
 
     def save_state(self, topic: str, state: Dict[str, Any]) -> None:
-        """Save state to PostgreSQL with automatic reconnect & retry."""
         max_retries = 3
         retry_delay = 2
-        for attempt in range(max_retries):
-            try:
-                self._connect()
-                with self.conn.cursor() as cursor:
-                    payload = json.dumps(state)
-                    cursor.execute(
-                        "INSERT INTO workflow_states (topic, state) VALUES (%s, %s) "
-                        "ON CONFLICT (topic) DO UPDATE SET state = %s, timestamp = CURRENT_TIMESTAMP",
-                        (topic, payload, payload),
-                    )
-                self.conn.commit()
-                return
-            except Exception as e:
-                logger.error(f"Attempt {attempt + 1} failed to save state: {e}")
-                self._reset_conn()
-                if attempt < max_retries - 1:
-                    time.sleep(retry_delay)
-                else:
-                    raise
+        payload = json.dumps(state)
+        with self._lock:
+            for attempt in range(max_retries):
+                try:
+                    self._connect()
+                    with self.conn.cursor() as cursor:
+                        cursor.execute(
+                            "INSERT INTO workflow_states (topic, state) VALUES (%s, %s) "
+                            "ON CONFLICT (topic) DO UPDATE SET state = %s, timestamp = CURRENT_TIMESTAMP",
+                            (topic, payload, payload),
+                        )
+                    self.conn.commit()
+                    return
+                except Exception as e:
+                    logger.error(f"Attempt {attempt + 1} failed to save state: {e}")
+                    self._reset_conn()
+                    if attempt < max_retries - 1:
+                        time.sleep(retry_delay)
+                    else:
+                        raise
 
     def load_state(self, topic: str) -> Dict[str, Any]:
-        """Load state from PostgreSQL with automatic reconnect & retry."""
         max_retries = 3
         retry_delay = 2
-        for attempt in range(max_retries):
-            try:
-                self._connect()
-                with self.conn.cursor() as cursor:
-                    cursor.execute(
-                        "SELECT state FROM workflow_states WHERE topic = %s",
-                        (topic,),
-                    )
-                    result = cursor.fetchone()
-                    if result:
-                        state = result["state"]
-                        return state if isinstance(state, dict) else json.loads(state)
-                    return {}
-            except Exception as e:
-                logger.error(f"Attempt {attempt + 1} failed to load state: {e}")
-                self._reset_conn()
-                if attempt < max_retries - 1:
-                    time.sleep(retry_delay)
-                else:
-                    raise
+        with self._lock:
+            for attempt in range(max_retries):
+                try:
+                    self._connect()
+                    with self.conn.cursor() as cursor:
+                        cursor.execute(
+                            "SELECT state FROM workflow_states WHERE topic = %s",
+                            (topic,),
+                        )
+                        result = cursor.fetchone()
+                        if result:
+                            state = result["state"]
+                            return state if isinstance(state, dict) else json.loads(state)
+                        return {}
+                except Exception as e:
+                    logger.error(f"Attempt {attempt + 1} failed to load state: {e}")
+                    self._reset_conn()
+                    if attempt < max_retries - 1:
+                        time.sleep(retry_delay)
+                    else:
+                        raise
 
     def close(self) -> None:
-        """Close the PostgreSQL connection."""
-        if self.conn and not self.conn.closed:
-            self.conn.close()
-            self.conn = None
+        with self._lock:
+            self._reset_conn()
             logger.info("PostgreSQL connection closed.")
 
 
 class MockPostgreSQLCheckpointer:
     def __init__(self):
         self.states: Dict[str, Dict[str, Any]] = {}
+        self._lock = threading.Lock()
 
     def save_state(self, topic: str, state: Dict[str, Any]) -> None:
-        self.states[topic] = state
+        with self._lock:
+            self.states[topic] = state
 
     def load_state(self, topic: str) -> Dict[str, Any]:
-        return self.states.get(topic, {})
+        with self._lock:
+            return self.states.get(topic, {})
 
     def close(self) -> None:
         pass
@@ -274,7 +331,6 @@ class RedisCacheCheckpointer:
         self._initialize_redis()
 
     def _initialize_redis(self):
-        """Initialize Redis connection with retry logic."""
         max_retries = 3
         retry_delay = 2
         for attempt in range(max_retries):
@@ -296,7 +352,6 @@ class RedisCacheCheckpointer:
                     raise
 
     def save_state(self, topic: str, state: Dict[str, Any], ttl_seconds: int = 86400) -> None:
-        """Save state to Redis with TTL."""
         if not self.redis_conn:
             raise RuntimeError("Redis connection not established.")
         try:
@@ -306,7 +361,6 @@ class RedisCacheCheckpointer:
             logger.error(f"Failed to save state to Redis: {e}")
 
     def load_state(self, topic: str) -> Dict[str, Any]:
-        """Load state from Redis."""
         if not self.redis_conn:
             raise RuntimeError("Redis connection not established.")
         try:
@@ -326,12 +380,15 @@ class RedisCacheCheckpointer:
 class MockRedisCacheCheckpointer:
     def __init__(self):
         self.states: Dict[str, Dict[str, Any]] = {}
+        self._lock = threading.Lock()
 
-    def save_state(self, topic: str, state: Dict[str, Any]) -> None:
-        self.states[topic] = state
+    def save_state(self, topic: str, state: Dict[str, Any], ttl_seconds: int = 86400) -> None:
+        with self._lock:
+            self.states[topic] = state
 
     def load_state(self, topic: str) -> Dict[str, Any]:
-        return self.states.get(topic, {})
+        with self._lock:
+            return self.states.get(topic, {})
 
     def close(self) -> None:
         pass
@@ -451,9 +508,17 @@ def get_final_agent() -> Agent:
 # -----------------------------------------------------------------------------
 def researcher_node(state: Dict[str, Any]) -> Dict[str, Any]:
     node_name = "researcher_node"
+    run_id = state.get("run_id", "")
+    if is_cancelled(run_id):
+        logger.info(f"Skipping {node_name}: run cancelled")
+        return {"cancelled": True, "node": node_name}
+
     try:
         logger.info(f"Starting {node_name}")
         papers = search_arxiv(state["topic"], max_results=3)
+        if is_cancelled(run_id):
+            return {"cancelled": True, "node": node_name}
+
         agent = get_researcher_agent()
         task = Task(
             description=(
@@ -468,7 +533,9 @@ def researcher_node(state: Dict[str, Any]) -> Dict[str, Any]:
         )
         result = Crew(agents=[agent], tasks=[task], verbose=True).kickoff()
         logger.info(f"{node_name} completed successfully")
-        pause()
+        pause(run_id)
+        if is_cancelled(run_id):
+            return {"cancelled": True, "node": node_name}
         return {"research_notes": str(result), "papers": papers, "node": node_name}
     except Exception as e:
         logger.error(f"Error in {node_name}: {e}", exc_info=True)
@@ -477,6 +544,11 @@ def researcher_node(state: Dict[str, Any]) -> Dict[str, Any]:
 
 def writer_node(state: Dict[str, Any]) -> Dict[str, Any]:
     node_name = "writer_node"
+    run_id = state.get("run_id", "")
+    if is_cancelled(run_id):
+        logger.info(f"Skipping {node_name}: run cancelled")
+        return {"cancelled": True, "node": node_name}
+
     try:
         logger.info(f"Starting {node_name}")
         revision_round = state.get("revision_round", 0)
@@ -508,7 +580,9 @@ def writer_node(state: Dict[str, Any]) -> Dict[str, Any]:
         )
         result = Crew(agents=[agent], tasks=[task], verbose=True).kickoff()
         logger.info(f"{node_name} completed successfully")
-        pause()
+        pause(run_id)
+        if is_cancelled(run_id):
+            return {"cancelled": True, "node": node_name}
         return {"draft": str(result), "revision_round": revision_round + 1, "node": node_name}
     except Exception as e:
         logger.error(f"Error in {node_name}: {e}", exc_info=True)
@@ -517,6 +591,11 @@ def writer_node(state: Dict[str, Any]) -> Dict[str, Any]:
 
 def reviewer_node(state: Dict[str, Any]) -> Dict[str, Any]:
     node_name = "reviewer_node"
+    run_id = state.get("run_id", "")
+    if is_cancelled(run_id):
+        logger.info(f"Skipping {node_name}: run cancelled")
+        return {"cancelled": True, "node": node_name}
+
     try:
         logger.info(f"Starting {node_name}")
         agent = get_reviewer_agent()
@@ -535,7 +614,9 @@ def reviewer_node(state: Dict[str, Any]) -> Dict[str, Any]:
         )
         result = Crew(agents=[agent], tasks=[task], verbose=True).kickoff()
         logger.info(f"{node_name} completed successfully")
-        pause()
+        pause(run_id)
+        if is_cancelled(run_id):
+            return {"cancelled": True, "node": node_name}
         return {"feedback": {"overall_score": str(result)}, "node": node_name}
     except Exception as e:
         logger.error(f"Error in {node_name}: {e}", exc_info=True)
@@ -545,6 +626,11 @@ def reviewer_node(state: Dict[str, Any]) -> Dict[str, Any]:
 def final_node(state: Dict[str, Any]) -> Dict[str, Any]:
     """Uses the approved draft directly, or polishes it once if the reviewer still had fixes."""
     node_name = "final_node"
+    run_id = state.get("run_id", "")
+    if is_cancelled(run_id):
+        logger.info(f"Skipping {node_name}: run cancelled")
+        return {"cancelled": True, "node": node_name}
+
     try:
         logger.info(f"Starting {node_name}")
         draft = state.get("draft")
@@ -568,6 +654,8 @@ def final_node(state: Dict[str, Any]) -> Dict[str, Any]:
             )
             body = str(Crew(agents=[agent], tasks=[task], verbose=True).kickoff())
 
+        if is_cancelled(run_id):
+            return {"cancelled": True, "node": node_name}
         return {"final_report": body + build_references(state, body), "node": node_name}
     except Exception as e:
         logger.error(f"Error in {node_name}: {e}", exc_info=True)
@@ -578,11 +666,18 @@ def final_node(state: Dict[str, Any]) -> Dict[str, Any]:
 # Workflow Routing & Graph Construction
 # -----------------------------------------------------------------------------
 def route_on_error(state: ReportState) -> str:
+    if state.get("cancelled") or is_cancelled(state.get("run_id", "")):
+        return "error"
     return "error" if state.get("error") else "ok"
 
 
 def route_after_review(state: ReportState) -> str:
-    if state.get("error") or state.get("final_report"):
+    if (
+        state.get("error")
+        or state.get("cancelled")
+        or is_cancelled(state.get("run_id", ""))
+        or state.get("final_report")
+    ):
         return "end"
     review_text = str(state.get("feedback", {}).get("overall_score", "")).lower()
     passed = "verdict: pass" in review_text
@@ -620,8 +715,9 @@ graph.add_edge("final_node", END)
 workflow = graph.compile()
 
 
-def new_state(topic: str, user_settings: dict) -> ReportState:
+def new_state(topic: str, user_settings: dict, run_id: str = "") -> ReportState:
     return ReportState(
+        run_id=run_id,
         topic=topic,
         user_settings=user_settings,
         research_notes="",
@@ -632,6 +728,7 @@ def new_state(topic: str, user_settings: dict) -> ReportState:
         revision_round=0,
         node="",
         error="",
+        cancelled=False,
     )
 
 
@@ -651,33 +748,45 @@ def _load_cached_report(key: str, cp, cache_cp) -> Dict[str, Any]:
 
 def run_report_stream(
     topic: str,
-    user_settings: dict = None,
+    user_settings: Optional[dict] = None,
     checkpointer=None,
     cache_checkpointer=None,
+    run_id: Optional[str] = None,
+    bypass_cache: bool = False,
 ):
-    """Runs the workflow and yields (event, data) pairs for SSE."""
+    """Run the workflow and yield (event, data) pairs for SSE."""
     user_settings = user_settings or {"report_length": "detailed", "tone": "professional"}
     cp = checkpointer or get_checkpointer()
     cache_cp = cache_checkpointer or get_cache_checkpointer()
     key = make_state_key(topic, user_settings)
+    run_id = run_id or uuid.uuid4().hex
 
-    yield "start", {"topic": topic}
-
-    existing_state = _load_cached_report(key, cp, cache_cp)
-    if existing_state:
-        logger.info(f"Serving cached report for key: {key}")
-        yield "done", {"state": existing_state}
-        return
-
-    state = new_state(topic, user_settings)
-    final_state = dict(state)
+    register_run(run_id)
+    yield "start", {"topic": topic, "run_id": run_id}
 
     try:
+        if not bypass_cache:
+            existing_state = _load_cached_report(key, cp, cache_cp)
+            if existing_state:
+                logger.info(f"Serving cached report for key: {key}")
+                yield "done", {"state": existing_state}
+                return
+
+        state = new_state(topic, user_settings, run_id=run_id)
+        final_state = dict(state)
+
         for update in workflow.stream(state, stream_mode="updates"):
+            if is_cancelled(run_id):
+                yield "cancelled", {"run_id": run_id, "message": "Stopped by user"}
+                return
             for node, changes in update.items():
                 if isinstance(changes, dict):
                     final_state.update(changes)
                 yield "progress", {"node": node, "update": changes}
+
+        if final_state.get("cancelled") or is_cancelled(run_id):
+            yield "cancelled", {"run_id": run_id, "message": "Stopped by user"}
+            return
 
         if final_state.get("error"):
             yield "error", {"message": final_state["error"]}
@@ -690,6 +799,8 @@ def run_report_stream(
     except Exception as e:
         logger.error(f"Workflow failed: {e}", exc_info=True)
         yield "error", {"message": str(e)}
+    finally:
+        unregister_run(run_id)
 
 
 # -----------------------------------------------------------------------------

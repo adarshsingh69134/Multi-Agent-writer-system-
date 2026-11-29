@@ -3,7 +3,6 @@
            AgentTracker.progress(data);   AgentTracker.finish();   AgentTracker.fail(msg);
 */
 const AgentTracker = (function () {
-  // Friendly names. Add or rename your own node names here.
   const INFO = {
     planner_node:          ["Planner",    "Plans the outline"],
     researcher_node:       ["Researcher", "Searches the web for facts"],
@@ -14,7 +13,6 @@ const AgentTracker = (function () {
     final_node:            ["Editor",     "Polishes the final report"],
     final_aggregator_node: ["Editor",     "Polishes the final report"]
   };
-  // The steps your backend runs, in order. Edit to match your graph.
   const EXPECTED = ["researcher_node", "writer_node", "reviewer_node", "final_node"];
 
   let root, listEl, barEl, timeEl, logEl, order, rows, timer, t0, finished;
@@ -45,13 +43,14 @@ const AgentTracker = (function () {
 
   function setStatus(node, status) {
     const r = rows[node];
+    if (!r) return;
     r.status = status;
     r.li.className = "tracker-row " + status;
     r.icon.textContent = status === "done" ? "✓" : status === "failed" ? "!" : "";
   }
 
   function markNextRunning() {
-    const next = order.find(n => rows[n].status === "waiting");
+    const next = order.find((n) => rows[n].status === "waiting");
     if (next) setStatus(next, "running");
   }
 
@@ -87,21 +86,25 @@ const AgentTracker = (function () {
 
     start() {
       clearInterval(timer);
-      order = []; rows = {}; finished = false;
-      listEl.innerHTML = ""; logEl.textContent = "";
+      order = [];
+      rows = {};
+      finished = false;
+      listEl.innerHTML = "";
+      logEl.textContent = "";
       EXPECTED.forEach(addRow);
       markNextRunning();
       setBar(3);
-      t0 = Date.now(); tick();
+      t0 = Date.now();
+      tick();
       timer = setInterval(tick, 1000);
     },
 
     log(text) {
+      if (!logEl) return;
       logEl.textContent += text + "\n";
       logEl.scrollTop = logEl.scrollHeight;
     },
 
-    // Call with the parsed data of each "progress" event.
     progress(d) {
       this.log(JSON.stringify(d).slice(0, 400));
       const node = d.node;
@@ -110,16 +113,30 @@ const AgentTracker = (function () {
       const failed = d.update && d.update.error;
       r.runs += 1;
       r.count.textContent = r.runs > 1 ? "×" + r.runs : "";
+
       if (failed) {
         r.msg.textContent = String(d.update.error).slice(0, 140);
         setStatus(node, "failed");
-        setBar(barEl.style.width.replace("%", "") * 1, "failed");
+        setBar(parseFloat(barEl.style.width) || 5, "failed");
         return;
       }
+
+      // If Writer ran again for a revision, reset Reviewer & Editor so Reviewer becomes active next
+      if (node === "writer_node" && r.runs > 1) {
+        if (rows.final_node && rows.final_node.status === "running") {
+          setStatus("final_node", "waiting");
+        }
+        if (rows.reviewer_node) {
+          rows.reviewer_node.msg.textContent = rows.reviewer_node.idle;
+          setStatus("reviewer_node", "waiting");
+        }
+      }
+
       r.msg.textContent = d.message || r.idle;
       setStatus(node, "done");
       markNextRunning();
-      const doneCount = order.filter(n => rows[n].status === "done").length;
+
+      const doneCount = order.filter((n) => rows[n].status === "done").length;
       const pct = (d.step && d.total_steps)
         ? (d.step / d.total_steps) * 100
         : (doneCount / order.length) * 100;
@@ -129,14 +146,17 @@ const AgentTracker = (function () {
     finish() {
       finished = true;
       clearInterval(timer);
-      order.forEach(n => { if (rows[n].status !== "failed") setStatus(n, "done"); });
+      order.forEach((n) => { if (rows[n].status !== "failed") setStatus(n, "done"); });
       setBar(100, "finished");
     },
 
     fail(message) {
       clearInterval(timer);
-      const running = order.find(n => rows[n].status === "running");
-      if (running) { rows[running].msg.textContent = String(message).slice(0, 140); setStatus(running, "failed"); }
+      const running = order.find((n) => rows[n].status === "running");
+      if (running) {
+        rows[running].msg.textContent = String(message).slice(0, 140);
+        setStatus(running, "failed");
+      }
       setBar(parseFloat(barEl.style.width) || 5, "failed");
       this.log("ERROR: " + message);
     },

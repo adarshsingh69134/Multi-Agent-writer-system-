@@ -1,13 +1,11 @@
 #!/usr/bin/env python
 
-import os
 from dotenv import load_dotenv
-from backend import run_report_stream, ReportState
+from backend import make_state_key, run_report_stream
 
-# Load environment variables
 load_dotenv()
 
-# Mock checkpointer for testing
+
 class MockCheckpointer:
     def __init__(self):
         self.states = {}
@@ -18,36 +16,52 @@ class MockCheckpointer:
     def save_state(self, topic: str, state: dict) -> None:
         self.states[topic] = state
 
-# Test topic and settings
-topic = "TestTopic"
-user_settings = {"report_length": "detailed", "tone": "professional"}
+    def close(self) -> None:
+        pass
 
-# Create a mock checkpointer
+
+class MockCacheCheckpointer:
+    def __init__(self):
+        self.states = {}
+
+    def load_state(self, topic: str) -> dict:
+        return self.states.get(topic, {})
+
+    def save_state(self, topic: str, state: dict, ttl_seconds: int = 86400) -> None:
+        self.states[topic] = state
+
+    def close(self) -> None:
+        pass
+
+
+topic = "Electric vehicle adoption in India"
+user_settings = {"report_length": "short", "tone": "professional"}
 checkpointer = MockCheckpointer()
+cache_checkpointer = MockCacheCheckpointer()
 
-# Create a minimal state for testing
-state = ReportState(
-    topic=topic,
-    user_settings=user_settings,
-    plan={},
-    research_notes=[],
-    literature_summaries=[],
-    draft="",
-    feedback={},
-    citations={},
-    revision_round=0
-)
-
-# Test run_report_stream with the mock checkpointer
-print("Testing run_report_stream...")
+print("Testing run_report_stream with mock checkpointers...")
 try:
-    for event, data in run_report_stream(topic, user_settings, checkpointer):
+    completed = False
+    for event, data in run_report_stream(
+        topic,
+        user_settings,
+        checkpointer=checkpointer,
+        cache_checkpointer=cache_checkpointer,
+    ):
         print(f"Event: {event}")
-        print(f"Data: {data}")
+        if event == "error":
+            raise RuntimeError(data.get("message", "Unknown workflow error"))
         if event == "done":
+            state = data.get("state", {})
+            key = make_state_key(topic, user_settings)
+            assert state.get("final_report"), "Expected non-empty final_report"
+            assert checkpointer.load_state(key), "Expected state saved to checkpointer"
+            assert cache_checkpointer.load_state(key), "Expected state saved to cache"
             print("Workflow completed successfully!")
+            completed = True
             break
-    else:
+
+    if not completed:
         print("Workflow did not complete as expected.")
 except Exception as e:
     import traceback

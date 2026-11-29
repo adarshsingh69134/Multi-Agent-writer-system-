@@ -1,18 +1,11 @@
 #!/usr/bin/env python
 
-import os
-import json
 from dotenv import load_dotenv
-from backend import workflow, ReportState
+from backend import make_state_key, new_state, workflow
 
-# Load environment variables
 load_dotenv()
 
-# Test topic and settings
-topic = "TestTopic"
-user_settings = {"report_length": "detailed", "tone": "professional"}
 
-# Mock checkpointer for testing
 class MockCheckpointer:
     def __init__(self):
         self.states = {}
@@ -23,39 +16,33 @@ class MockCheckpointer:
     def load_state(self, topic: str) -> dict:
         return self.states.get(topic, {})
 
-# Create a minimal state for testing
-state = ReportState(
-    topic=topic,
-    user_settings=user_settings,
-    plan={},
-    research_notes=[],
-    literature_summaries=[],
-    draft="",
-    feedback={},
-    citations={},
-    revision_round=0,
-    message="Test message for the planner node"
-)
+    def close(self) -> None:
+        pass
 
-# Initialize mock checkpointer
+
+topic = "Advancements in Quantum Computing"
+user_settings = {"report_length": "short", "tone": "professional"}
+key = make_state_key(topic, user_settings)
+
+state = new_state(topic, user_settings)
+final_state = dict(state)
 checkpointer = MockCheckpointer()
 
-# Compile the workflow
-# workflow is already compiled in backend.py, so we don't need to compile it again
-
-# Test the workflow manually
-print("Testing workflow manually...")
+print("Testing workflow.stream() directly...")
 try:
-    # Save initial state
-    checkpointer.save_state(topic, state)
+    checkpointer.save_state(key, final_state)
 
-    # Run the workflow manually
-    for update in workflow.stream(state):
-        print(f"Event: {update}")
+    for update in workflow.stream(state, stream_mode="updates"):
+        print(f"Event: {list(update.keys())}")
+        for _, changes in update.items():
+            if isinstance(changes, dict):
+                final_state.update(changes)
 
-    # Save the final state
-    final_state = state
-    checkpointer.save_state(topic, final_state)
+    if final_state.get("error"):
+        raise RuntimeError(final_state["error"])
+
+    checkpointer.save_state(key, final_state)
+    assert final_state.get("final_report"), "Expected non-empty final_report"
     print("Workflow completed successfully!")
 except Exception as e:
     import traceback
