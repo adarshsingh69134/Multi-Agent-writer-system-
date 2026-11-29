@@ -39,6 +39,7 @@
 
   const $ = (id) => document.getElementById(id);
   const els = {
+        sources: $('sources'), badges: $('badges'),
     form: $('topicForm'), topic: $('topic'), length: $('reportLength'), tone: $('tone'),
     start: $('startBtn'), stop: $('stopBtn'),
     steps: $('steps'), bar: $('progressBar'), status: $('statusText'), timer: $('timer'),
@@ -185,6 +186,108 @@
     }
     return i >= 0 && i < agents.length - 1 ? agents[i + 1].node : null;
   }
+    // ---------- readable report: markdown + citations + sources + badges ----------
+  const REF_HEAD = /references|sources|bibliograph/i;
+
+  function extractSources(md) {
+    const out = []; let inRefs = false;
+    String(md).split('\n').forEach((line) => {
+      if (/^#{1,6}\s/.test(line)) { inRefs = REF_HEAD.test(line); return; }
+      if (!inRefs) return;
+      const m = line.match(/^\s*(?:[-*]\s*)?\[?(\d+)[\].)]\s+(.*)$/);
+      if (!m) return;
+      const raw = m[2].replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1 $2');
+      const url = ((raw.match(/https?:\/\/[^\s)>\]]+/) || [''])[0]).replace(/[.,;]+$/, '');
+      out.push({ n: Number(m[1]), url: url, text: raw.replace(url, '').trim() || raw });
+    });
+    return out;
+  }
+
+  function linkCitations(root, sources) {
+    const known = new Set(sources.map((s) => s.n));
+    if (!known.size) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    const nodes = []; let n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeType === 1) {
+        if (/^H[1-6]$/.test(n.tagName) && REF_HEAD.test(n.textContent)) break;
+        continue;
+      }
+      if (n.parentElement.closest('a, code, pre')) continue;
+      if (/\[\d+\]/.test(n.nodeValue)) nodes.push(n);
+    }
+    nodes.forEach((t) => {
+      const text = t.nodeValue, frag = document.createDocumentFragment();
+      const re = /\[(\d+)\]/g; let last = 0, m;
+      while ((m = re.exec(text))) {
+        if (!known.has(Number(m[1]))) continue;
+        frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        const a = document.createElement('a');
+        a.className = 'cite'; a.href = '#src-' + m[1]; a.textContent = m[0];
+        frag.appendChild(a);
+        last = m.index + m[0].length;
+      }
+      frag.appendChild(document.createTextNode(text.slice(last)));
+      t.parentNode.replaceChild(frag, t);
+    });
+  }
+
+  function renderSources(sources) {
+    if (!els.sources) return;
+    els.sources.innerHTML = '';
+    if (!sources.length) { show(els.sources, false); return; }
+    const h = document.createElement('h3'); h.textContent = 'Sources';
+    const ol = document.createElement('ol');
+    sources.forEach((s) => {
+      const li = document.createElement('li'); li.id = 'src-' + s.n; li.value = s.n;
+      li.appendChild(document.createTextNode(s.text + ' '));
+      if (s.url) {
+        const a = document.createElement('a');
+        a.href = s.url; a.textContent = 'open'; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        li.appendChild(a);
+      }
+      ol.appendChild(li);
+    });
+    els.sources.append(h, ol);
+    show(els.sources, true);
+  }
+
+  function badge(label, value, max) {
+    const pct = (value / max) * 100;
+    const span = document.createElement('span');
+    span.className = 'badge ' + (pct >= 75 ? 'good' : pct >= 50 ? 'mid' : 'low');
+    span.textContent = label + ': ' + value + '/' + max;
+    return span;
+  }
+
+  function renderBadges(data, reviewText) {
+    if (!els.badges) return;
+    els.badges.innerHTML = '';
+    const sc = (data && data.scores) || {};
+    let review = sc.review;
+    if (review == null) {
+      const m = String(reviewText || '').match(/(\d+(?:\.\d+)?)\s*\/\s*10/);
+      if (m) review = Number(m[1]);
+    }
+    if (review != null) els.badges.appendChild(badge('Review score', review, 10));
+    if (sc.trust != null) els.badges.appendChild(badge('Source score', sc.trust, 100));
+  }
+
+  function renderReport(md, data) {
+    if (!els.report) return;
+    let html;
+    if (window.marked && window.DOMPurify) {
+      html = DOMPurify.sanitize(marked.parse(md));   // real headings, lists, tables; unsafe HTML removed
+    } else {
+      html = renderMarkdown(md);                      // fallback if the CDN is blocked
+    }
+    els.report.innerHTML = html;
+    els.report.querySelectorAll('a[href^="http"]').forEach((a) => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+    const sources = extractSources(md);
+    linkCitations(els.report, sources);
+    renderSources(sources);
+    renderBadges(data, data && data.review);
+  }
 
   // ---------- run state ----------
   function setRunning(running) {
@@ -208,6 +311,8 @@
   }
 
   function resetUI() {
+        if (els.badges) els.badges.innerHTML = '';
+    show(els.sources, false);
     finished = false;
     lastReport = '';
     renderSteps();

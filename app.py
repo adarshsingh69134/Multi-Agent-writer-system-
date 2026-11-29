@@ -34,6 +34,7 @@ SSE events
 from contextlib import asynccontextmanager
 import json
 import logging
+import re
 import os
 from pathlib import Path
 from typing import Any, Dict, Iterator
@@ -145,6 +146,30 @@ def describe_step(node: str, changes: Any) -> Dict[str, Any]:
         "round": revision_round,
         "update": changes,
     }
+def compute_scores(report: str, review_text: str) -> Dict[str, Any]:
+    """Review score (x/10 from the reviewer text) and a rough source score (0-100)."""
+    review = None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*/\s*10", review_text or "")
+    if m:
+        review = float(m.group(1))
+
+    body, refs, in_refs = [], [], False
+    for line in (report or "").splitlines():
+        if re.match(r"^#{1,6}\s", line):
+            in_refs = bool(re.search(r"references|sources|bibliograph", line, re.I))
+            continue
+        (refs if in_refs else body).append(line)
+
+    ref_lines = [l for l in refs if re.match(r"^\s*(?:[-*]\s*)?\[?\d+[\].)]\s+", l)]
+    trust = None
+    if ref_lines:
+        with_link = sum(1 for l in ref_lines if re.search(r"https?://", l))
+        ref_nums = {int(re.search(r"\d+", l).group()) for l in ref_lines}
+        cited = {int(n) for n in re.findall(r"\[(\d+)\]", "\n".join(body))}
+        link_ratio = with_link / len(ref_lines)
+        match_ratio = (len(cited & ref_nums) / len(cited)) if cited else 0.0
+        trust = round(100 * link_ratio * match_ratio)
+    return {"review": review, "trust": trust}
 
 
 def sse_events(topic: str, settings: Dict[str, str]) -> Iterator[str]:
@@ -155,10 +180,13 @@ def sse_events(topic: str, settings: Dict[str, str]) -> Iterator[str]:
                 yield sse("progress", describe_step(data.get("node", ""), data.get("update")))
             elif event == "done":
                 state = data.get("state", {})
+                report = state.get("final_report") or state.get("draft", "")
+                review = (state.get("feedback") or {}).get("overall_score", "")
                 yield sse("done", {
                     "state": state,
-                    "report": state.get("final_report") or state.get("draft", ""),
-                    "review": (state.get("feedback") or {}).get("overall_score", ""),
+                    "report": report,
+                    "review": review,
+                    "scores": compute_scores(report, review),
                 })
             else:
                 yield sse(event, data)
