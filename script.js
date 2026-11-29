@@ -290,11 +290,16 @@
   }
 
   // ---------- run state ----------
-  function setRunning(running) {
-    if (els.start) els.start.disabled = running;
+    function setRunning(running) {
+    if (els.start) {
+      els.start.disabled = running;
+      els.start.textContent = running ? 'Generating...' : 'Generate report';
+      els.start.setAttribute('aria-busy', running ? 'true' : 'false');
+    }
     if (els.topic) els.topic.disabled = running;
     if (els.length) els.length.disabled = running;
     if (els.tone) els.tone.disabled = running;
+    document.querySelectorAll('.chip').forEach((c) => { c.disabled = running; });
     show(els.stop, running);
     if (running) {
       startedAt = Date.now();
@@ -305,6 +310,7 @@
       if (startedAt) setText(els.timer, formatTime(Date.now() - startedAt));
     }
   }
+  
 
   function closeSource() {
     if (source) { source.close(); source = null; }
@@ -498,7 +504,25 @@
       setServerStatus('offline', 'Server offline');
     }
   }
+  // ---------- remember last settings in the browser ----------
+  const SETTINGS_KEY = 'reportWriter.settings';
 
+  function loadSettings() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      if (saved.tone && els.tone) els.tone.value = saved.tone;
+      if (saved.length && els.length) els.length.value = saved.length;
+    } catch (_) { /* storage blocked: just use the defaults */ }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        tone: els.tone ? els.tone.value : 'professional',
+        length: els.length ? els.length.value : 'detailed',
+      }));
+    } catch (_) { /* ignore */ }
+  }
   // ---------- init ----------
   async function loadAgents() {
     try {
@@ -514,6 +538,15 @@
 
   function init() {
         checkServer();
+            loadSettings();
+    if (els.tone) els.tone.addEventListener('change', saveSettings);
+    if (els.length) els.length.addEventListener('change', saveSettings);
+
+    document.querySelectorAll('.chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (els.topic) { els.topic.value = chip.dataset.topic; els.topic.focus(); }
+      });
+    });
     setInterval(checkServer, 15000);   // re-check every 15 s
     T('init', 'tracker');
     loadAgents();
@@ -528,6 +561,10 @@
         const topic = (els.topic ? els.topic.value : '').trim();
         if (topic.length < 3) { showError('Please enter a topic of at least 3 characters.'); show(els.error, true); return; }
         if (topic.length > 300) { showError('Topic is too long (max 300 characters).'); return; }
+                if (topic.split(/\s+/).length < 2) {
+          showError('Please use at least two words, for example "India economy outlook 2026".');
+          return;
+        }
         startReport(topic);
       });
     }

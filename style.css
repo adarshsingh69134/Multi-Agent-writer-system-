@@ -6,7 +6,7 @@
   --text: #1f2937;
   --muted: #4b5563;       /* 7:1 contrast on white */
   --bg: #f3f5f9;
-  --card: #ffffff;
+  --card: #1e0000;
   --line: #d9dee7;
   --ok: #14703f;
   --err: #b42318;
@@ -45,7 +45,7 @@ body {
   background: var(--card); border: 1px solid var(--line);
   font-size: .85rem; font-weight: 600; white-space: nowrap;
 }
-.server-status .dot { width: 10px; height: 10px; border-radius: 50%; background: #9ca3af; }
+.server-status .dot { width: 10px; height: 10px; border-radius: 50%; background: #011231; }
 .server-status[data-state="online"]  { color: var(--ok); }
 .server-status[data-state="online"] .dot  { background: var(--ok); }
 .server-status[data-state="offline"] { color: var(--err); }
@@ -81,7 +81,7 @@ input::placeholder { color: #6b7280; }
 button {
   min-height: 46px; padding: 10px 20px;
   border: 0; border-radius: 10px;
-  background: var(--blue); color: #fff;
+  background: var(--blue); color: #753636;
   font: inherit; font-weight: 600; cursor: pointer;
   transition: background .15s ease;
 }
@@ -139,7 +139,11 @@ a.cite { font-size: .75em; vertical-align: super; text-decoration: none; font-fa
   .card { padding: 16px; }
   .row { grid-template-columns: 1fr; gap: 0; }
   .actions button { flex: 1 1 100%; min-height: 50px; }
-  input, select { font-size: 16px; }   /* stops iOS zooming on focus */
+  input, select {
+  width: 100%; min-height: 50px; padding: 10px 14px;
+  border: 1px solid #aab2c0; border-radius: 10px;
+  background: #fff; color: var(--text); font-size: 1.05rem; font-family: inherit;
+}  /* stops iOS zooming on focus */
   #report { font-size: 1rem; }
 }
 
@@ -147,3 +151,18 @@ a.cite { font-size: .75em; vertical-align: super; text-decoration: none; font-fa
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+/* helper text under fields */
+.help { margin: 6px 0 0; font-size: .85rem; color: var(--muted); }
+
+/* example-topic chips */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+button.chip {
+  min-height: 36px; padding: 4px 12px;
+  background: var(--blue-soft); color: var(--blue-dark);
+  border: 1px solid #c9d7f7; border-radius: 999px;
+  font-size: .85rem; font-weight: 600;
+}
+button.chip:hover:not(:disabled) { background: #d6e1fa; }
+
+/* "Generating..." state */
+button[aria-busy="true"] { cursor: progress; }
