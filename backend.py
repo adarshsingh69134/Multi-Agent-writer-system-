@@ -422,7 +422,7 @@ def get_cache_checkpointer():
 # -----------------------------------------------------------------------------
 def get_groq_llm(temperature=None, max_tokens=None, model=None) -> LLM:
     kwargs = {
-        "model": model or os.environ.get("GROQ_MODEL_NAME", "groq/openai/gpt-oss-20b"),
+        "model": model or os.environ.get("GROQ_MODEL_NAME", "groq/qwen/qwen3.8-27b"),
         "api_key": os.environ.get("GROQ_API_KEY"),
         "max_tokens": max_tokens or int(os.environ.get("MAX_OUTPUT_TOKENS", 2000)),
         "reasoning_effort": "low",
