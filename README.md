@@ -113,3 +113,4 @@ mypy .
 This project is licensed under the terms of the MIT License.
 
 postgresql://ad69134:ZgahxyWlEvWchIViTEMe7qXntHsR12NX@dpg-dc2q86jm8hqs73894u5g-a.oregon-postgres.render.com/writermemory
+

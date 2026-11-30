@@ -424,8 +424,8 @@ def get_groq_llm(temperature=None, max_tokens=None, model=None) -> LLM:
     kwargs = {
         "model": model or os.environ.get("GROQ_MODEL_NAME", "groq/openai/gpt-oss-20b"),
         "api_key": os.environ.get("GROQ_API_KEY"),
-        "max_tokens": max_tokens or int(os.environ.get("MAX_OUTPUT_TOKENS", 2000)),
-        "reasoning_effort": "low",
+        "max_tokens": max_tokens or int(os.environ.get("MAX_OUTPUT_TOKENS", 5000)),
+        "reasoning_effort": "medium",
     }
     if temperature is not None:
         kwargs["temperature"] = temperature
@@ -444,7 +444,7 @@ def get_researcher_agent() -> Agent:
         ),
         tools=[TavilySearchTool()],
         max_iter=3,
-        llm=get_groq_llm(max_tokens=1500),
+        llm=get_groq_llm(max_tokens=2000),
         verbose=True,
         allow_delegation=False,
     )
@@ -478,7 +478,7 @@ def get_reviewer_agent() -> Agent:
         ),
         llm=get_groq_llm(
             temperature=0.2,
-            max_tokens=800,
+            max_tokens=1000,
             model=os.environ.get("REVIEWER_MODEL"),
         ),
         verbose=True,
